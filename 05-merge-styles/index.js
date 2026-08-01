@@ -1,50 +1,36 @@
 // 1. Импорт всех требуемых модулей
-const fs = require("fs");
+const fs = require("fs").promises;
 const path = require("path");
-const functionPath = (folder, name = false) => {
-  if (name === false) {
-    return path.join(__dirname, folder);
-  } else {
-    return path.join(__dirname, folder, name);
-  }
+
+const functionPath = (folder, name = "") => {
+  return path.join(__dirname, folder, name);
 };
 
 // 3. Чтение содержимого папки **styles**
 async function createNewCss(name) {
-  fs.unlink(functionPath("project-dist", name), () => {});
-  fs.appendFile(functionPath("project-dist", name), "", () => {});
-  console.log(name)
+  await fs.unlink(functionPath("project-dist", name)).catch(() => {});
+  await fs.writeFile(functionPath("project-dist", name), "");
 }
 
 // 4. Проверка является ли объект файлом и имеет ли файл нужное расширение
 async function mergeCss(dest) {
-  fs.readdir(
-    functionPath(dest),
-    { withFileTypes: true },
-    async (err, files) => {
-      // for (const file of files) { //
-      //files.forEach (file) =>
-      for (const file of files) {
-        await checkExtension(file, dest);
-      }
-    }
-  );
+  const files = await fs.readdir(functionPath(dest), { withFileTypes: true });
+  for (const file of files) {
+    await checkExtension(file, dest);
+  }
 }
 
 async function checkExtension(file, dest) {
-  if (!file.isDirectory()) {
-    fs.stat(functionPath(dest, path.parse(file.name).base), async () => {
-      if (`${path.parse(file.name).ext}` === ".css") {
-        const css = path.parse(file.name).base;
-        await writeToCss(css);
-      }
-    });
+  const filePath = path.parse(file.name);
+  const isCss = `${filePath.ext}` === ".css";
+  if (!file.isDirectory() && isCss) {
+    const data = await fs.readFile(functionPath(dest, file.name), "utf8");
+    await fs.appendFile(functionPath("project-dist", "bundle.css"), data);
   }
 }
 
 async function createFolder(name) {
-    fs.mkdir(functionPath(name), { recursive: true }, () => {});
- 
+  await fs.mkdir(functionPath(name), { recursive: true });
 }
 
 async function runTask() {
@@ -53,23 +39,4 @@ async function runTask() {
   await mergeCss("styles");
 }
 
-// 4. Чтение файла стилей
-// 5. Запись прочитанных данных в массив
-// 6. Запись массива стилей в файл **bundle.css**
-async function writeToCss(css) {
-  const readStream = new fs.ReadStream(functionPath("styles", css)).setEncoding(
-    "UTF8"
-  );
-  readStream.on("readable", function () {
-    let stream = readStream.read();
-    if (stream != null) {
-      fs.appendFile(
-        functionPath("project-dist", "bundle.css"),
-        stream,
-        function () {}
-      );
-    }
-  });
-}
-
-runTask();
+runTask().catch(console.error);

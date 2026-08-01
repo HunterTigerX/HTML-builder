@@ -13,7 +13,7 @@ fs.readdir(pathToFolder(), { withFileTypes: true }, (err, files) => {
             .parse(file.name)
             .ext.split("")
             .slice(1)
-            .join("")} - ${stats.size}b`
+            .join("")} - ${stats.size}b`,
         );
       });
     }

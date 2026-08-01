@@ -1,54 +1,39 @@
 // 1. Импорт всех требуемых модулей
-const fs = require("fs");
+const fs = require("fs").promises;
 const path = require("path");
 
-const pathToFiles = (dir, file = false) => {
-  if (file !== false) {
-    return path.join(__dirname, dir, file);
-  } else {
-    return path.join(__dirname, dir);
-  }
-};
+async function copyDir() {
+  try {
+    const src = path.join(__dirname, "files");
+    const target = path.join(__dirname, "files-copy");
 
-function clearDir() {
-  fs.mkdir(pathToFiles("files-copy"), { recursive: true }, (err) => {
-    fs.readdir(pathToFiles("files-copy"), (err, files) => {
-      files.forEach((file) => {
-        fs.unlink(pathToFiles("files-copy", file), (err) => {
-          if (err) throw err;
-        });
-      });
-    });
-  });
-}
+    // Удаляем целевую папку (рекурсивно) и создаём заново
+    await fs.rm(target, { recursive: true, force: true });
+    await fs.mkdir(target, { recursive: true });
 
-function createDir() {
-  fs.mkdir(pathToFiles("files-copy"), { recursive: true }, (err) => {
-    fs.readdir(pathToFiles("files"), (err, files) => {
-      files.forEach((file) => {
-        async function createAndCopy(file) {
-          await createCopyFile(file);
-          await fillCopiedFile(file);
+    // Рекурсивно копируем все файлы и папки
+    async function copyRecursive(srcPath, targetPath) {
+      const entries = await fs.readdir(srcPath, { withFileTypes: true });
+      for (const entry of entries) {
+        const srcFile = path.join(srcPath, entry.name);
+        const targetFile = path.join(targetPath, entry.name);
+
+        if (entry.isDirectory()) {
+          // 3. Создание папки **files-copy** в случае если она ещё не существует
+          await fs.mkdir(targetFile, { recursive: true });
+          await copyRecursive(srcFile, targetFile);
+        } else {
+          // 4. Копирование файлов из папки **files** в папку **files-copy**
+          await fs.copyFile(srcFile, targetFile);
         }
-        createAndCopy(file);
-      });
-    });
-  });
+      }
+    }
+
+    // 2. Чтение содержимого папки **files**
+    await copyRecursive(src, target);
+  } catch (err) {
+    console.log(err);
+  }
 }
 
-// 2. Создание папки **files-copy** в случае если она ещё не существует
-async function createCopyFile(name) {
-  fs.appendFile(`${pathToFiles("files-copy", name)}`, "", () => {});
-}
-
-// 3. Чтение содержимого папки **files**
-// 4. Копирование файлов из папки **files** в папку **files-copy**
-async function fillCopiedFile(name) {
-  fs.copyFile(
-    `${pathToFiles("files", name)}`,
-    `${pathToFiles("files-copy", name)}`,
-    () => {}
-  );
-}
-clearDir();
-createDir();
+copyDir();

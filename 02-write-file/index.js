@@ -46,7 +46,7 @@ userInteractionAll = () => {
   });
 };
 
-fs.appendFile(pathToFile("02-write-file-file.txt"), '', function (err) {
+fs.appendFile(pathToFile("02-write-file-file.txt"), "", function (err) {
   if (err) {
     throw err;
   }

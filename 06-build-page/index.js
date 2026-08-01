@@ -1,17 +1,10 @@
 // 1. Импорт всех требуемых модулей
-const fs = require("fs");
 const fsPromise = require("fs").promises;
 const path = require("path");
 
-function functionPath() {
-  if (typeof arguments[0] !== "string") {
-    return path.join(__dirname, arguments[0].join("/"));
-  } else {
-    let dir = [__dirname];
-    let pathElements = Array.from(arguments);
-    let totalPath = dir.concat(pathElements);
-    return path.join.apply(null, totalPath);
-  }
+function functionPath(...segments) {
+  const parts = segments.flat();
+  return path.join(__dirname, ...parts);
 }
 
 let componentsArray = [];
@@ -19,107 +12,84 @@ let count = 0;
 
 //1. Создаёт папку  **project-dist**.
 async function createDir(dir) {
-  fs.mkdir(dir, { recursive: true }, () => {});
+  await fsPromise.mkdir(dir, { recursive: true });
 }
 
 async function clearDir(dir) {
   try {
-    await fsPromise.rmdir(dir, { recursive: true }, () => {});
+    await fsPromise.rm(dir, { recursive: true, force: true });
   } catch (err) {}
 }
 
 // 7. Использовать скрипт из задания **04-copy-directory** для переноса папки **assets** в папку project-dist
 // 4. Копирует папку **assets** в **project-dist/assets**
 async function copyAssets() {
-  fs.readdir(
-    functionPath(Array.from(arguments)),
-    { withFileTypes: true },
-    (err, files) => {
-      files.forEach((file) => {
-        if (!file.isDirectory()) {
-          fsPromise
-            .appendFile(
-              `${functionPath(...Array.from(arguments), file.name)}`,
-              ""
-            )
-            .then(() => {
-              fs.copyFile(
-                `${functionPath(...Array.from(arguments), file.name)}`,
-                `${functionPath(
-                  "project-dist",
-                  ...Array.from(arguments),
-                  file.name
-                )}`,
-                () => {}
-              );
-            });
-        } else if (file.isDirectory()) {
-          fsPromise
-            .mkdir(
-              functionPath("project-dist", ...Array.from(arguments), file.name),
-              { recursive: true }
-            )
-            .then(() => {
-              copyAssets(...Array.from(arguments), file.name);
-            });
-        }
-      });
+  const files = await fsPromise.readdir(functionPath(Array.from(arguments)), {
+    withFileTypes: true,
+  });
+  for (const file of files) {
+    if (!file.isDirectory()) {
+      const srcFile = `${functionPath(...Array.from(arguments), file.name)}`;
+      const targetFile = `${functionPath("project-dist", ...Array.from(arguments), file.name)}`;
+      await fsPromise.copyFile(srcFile, targetFile);
+    } else if (file.isDirectory()) {
+      const targetPath = functionPath(
+        "project-dist",
+        ...Array.from(arguments),
+        file.name,
+      );
+      await fsPromise.mkdir(targetPath, { recursive: true });
+      await copyAssets(...Array.from(arguments), file.name);
     }
-  );
+  }
 }
 
 // 6. Использовать скрипт написанный в задании **05-merge-styles** для создания файла **style.css**
 // 3. Собирает в единый файл стили из папки **styles** и помещает их в файл **project-dist/style.css**.
 async function mergeStyles(folder) {
   const dest = functionPath("project-dist", "style.css");
-  fs.unlink(dest, () => {});
-  fs.appendFile(dest, "", () => {});
-  fs.readdir(
-    functionPath(folder),
-    { withFileTypes: true },
-    async (err, files) => {
-      for (const file of files) {
-        await checkExtension(file, dest);
-      }
-    }
-  );
+  await fsPromise.unlink(dest).catch(() => {});
+  await fsPromise.appendFile(dest, "");
+  const files = await fsPromise.readdir(functionPath(folder), {
+    withFileTypes: true,
+  });
+  for (const file of files) {
+    await checkExtension(file, dest);
+  }
 }
 
 async function checkExtension(file, dest) {
   if (!file.isDirectory()) {
-    fs.stat(functionPath(dest, path.parse(file.name).base), async () => {
-      if (`${path.parse(file.name).ext}` === ".css") {
-        const css = path.parse(file.name).base;
-        await writeToCss(css, dest);
-      }
-    });
+    const filePath = path.parse(file.name);
+    const isCss = `${filePath.ext}` === ".css";
+    if (isCss) {
+      const css = filePath.base;
+      await writeToCss(css, dest);
+    }
   }
 }
 
 async function writeToCss(css, dest) {
-  const readStream = new fs.ReadStream(functionPath("styles", css)).setEncoding(
-    "UTF8"
+  const readStream = await fsPromise.readFile(
+    functionPath("styles", css),
+    "utf8",
   );
-  readStream.on("readable", function () {
-    let stream = readStream.read();
-    if (stream != null) {
-      fs.appendFile(dest, stream, function () {});
-    }
-  });
+  await fsPromise.appendFile(dest, readStream);
 }
 
 async function fillComponentsArray(components) {
   const filePath = functionPath(components);
-  fs.readdir(filePath, { withFileTypes: true }, (err, files) => {
-    files.forEach((file) => {
-      if (!file.isDirectory()) {
-        let filePath = functionPath(components, file.name);
-        let fileExt = path.extname(filePath);
+  const files = await fsPromise.readdir(filePath, { withFileTypes: true });
+  for (const file of files) {
+    if (!file.isDirectory()) {
+      let filePath = functionPath(components, file.name);
+      let fileExt = path.extname(filePath);
+      if (fileExt === ".html") {
         let fileName = path.basename(filePath, fileExt);
         componentsArray.push(fileName);
       }
-    });
-  });
+    }
+  }
 }
 
 // 2. Прочтение и сохранение в переменной файла-шаблона
@@ -129,48 +99,22 @@ async function fillComponentsArray(components) {
 // 2. Заменяет шаблонные теги в файле **template.html** с названиями файлов из папки components (пример:```{{section}}```) на содержимое одноимённых компонентов и  сохраняет результат в **project-dist/index.html**.
 async function readTemplate(template) {
   const filePath = functionPath(template);
-  let newTemplate = "";
-  const readStream = new fs.ReadStream(filePath).setEncoding("UTF8");
-  readStream.on("readable", function () {
-    let stream = readStream.read();
-    if (stream != null) {
-      newTemplate += stream;
-    }
-  });
-  readStream.on("end", function () {
-    count = componentsArray.length;
-    fs.readFile(filePath, "utf8", function (err, data) {
-      for (template in componentsArray) {
-        let newRegexp = new RegExp(`{{${componentsArray[template]}}}`, "g");
-        const readStream = new fs.ReadStream(
-          functionPath("components", `${componentsArray[template]}.html`)
-        ).setEncoding("UTF8");
-        let data = "";
-        readStream.on("readable", function () {
-          let stream = readStream.read();
-          if (stream != null) {
-            data += stream;
-          }
-        });
-        readStream.on("end", function () {
-          count -= 1;
-          newTemplate = newTemplate.replace(newRegexp, data);
-          if (count === 0) {
-            fs.unlink(functionPath("project-dist", "index.html"), () => {});
-            fs.appendFile(
-              functionPath("project-dist", "index.html"),
-              newTemplate,
-              function (err) {
-                if (err) {
-                  throw err;
-                }
-              }
-            );
-          }
-        });
-      }
-    });
-  });
+
+  let readStream = await fsPromise.readFile(filePath, "utf8");
+
+  for (const element of componentsArray) {
+    const htmlCodePath = functionPath("components", `${element}.html`);
+    const data = await fsPromise.readFile(htmlCodePath, "utf8");
+    readStream = readStream.replaceAll(`{{${element}}}`, data);
+  }
+
+  await fsPromise
+    .unlink(functionPath("project-dist", "index.html"))
+    .catch(() => {});
+  await fsPromise.writeFile(
+    functionPath("project-dist", "index.html"),
+    readStream,
+  );
 }
 
 async function createPage() {
